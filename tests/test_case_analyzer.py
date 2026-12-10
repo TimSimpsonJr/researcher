@@ -522,3 +522,29 @@ def test_partial_write_recovery_reconciles_stale_promotion_pending(tmp_path):
     acc, _ = load_accumulator(acc_path)
     stale = [e for e in acc.entries if e.pattern_id == pid]
     assert stale == [], "stale accumulator entry should have been removed during recovery"
+
+
+def test_analyzer_tolerates_legacy_list_form_patterns(tmp_path):
+    """Case records written by 3.2.0 store patterns_that_worked/failed as
+    bare lists. The detectors call .get() on them, so loading must normalize
+    them (as state.build_case_record does for new records) instead of crashing."""
+    from case_analyzer import analyze
+
+    cases_dir = tmp_path / "cases"
+    cases_dir.mkdir()
+    legacy = {
+        "case_id": "legacy", "domain_tags": ["x"], "applied_patterns": [],
+        "confidence_per_topic": {"t": 0.8}, "contradiction_rate": 0.1,
+        "outcomes": {"user_decisions": []},
+        "patterns_that_worked": ["entity_expansion found the primary PDF"],
+        "patterns_that_failed": ["CAPTCHA via Jina"],
+    }
+    (cases_dir / "legacy.json").write_text(json.dumps(legacy))
+
+    result = analyze(
+        case_path=cases_dir / "legacy.json",
+        accumulator_path=tmp_path / "accumulator.json",
+        learned_patterns_path=tmp_path / "learned_patterns.md",
+        cases_dir=cases_dir,
+    )
+    assert result.promotion_candidates == []
