@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from state import _pattern_dict
 from accumulator import (
     Accumulator,
     AccumulatorEntry,
@@ -85,7 +86,7 @@ def analyze(
         result.warnings.append(f"case_path missing: {case_path}")
         return result
 
-    case = json.loads(case_path.read_text(encoding="utf-8"))
+    case = _read_case(case_path)
 
     # Load state (both helpers return (data, warnings); warnings propagate to result)
     accumulator, acc_warnings = load_accumulator(accumulator_path)
@@ -280,6 +281,17 @@ def analyze(
     return result
 
 
+def _read_case(path: Path) -> dict:
+    """Load a case record. Records written before build_case_record (3.2.0)
+    hold patterns_that_worked/failed as bare lists; normalize them the same
+    way so the detectors' .get() calls don't crash on old cases."""
+    case = json.loads(path.read_text(encoding="utf-8"))
+    for key in ("patterns_that_worked", "patterns_that_failed"):
+        if key in case:
+            case[key] = _pattern_dict(case[key])
+    return case
+
+
 def _load_recent_cases(cases_dir: Path, window: int) -> list[dict]:
     """Load up to `window` most recent case JSON files."""
     if not cases_dir.exists():
@@ -288,7 +300,7 @@ def _load_recent_cases(cases_dir: Path, window: int) -> list[dict]:
     out = []
     for cf in case_files[:window]:
         try:
-            out.append(json.loads(cf.read_text(encoding="utf-8")))
+            out.append(_read_case(cf))
         except (json.JSONDecodeError, OSError) as e:
             # Tolerant — skip malformed cases. Route to stderr so the
             # JSON-only stdout contract for Stage 10d isn't broken by a
